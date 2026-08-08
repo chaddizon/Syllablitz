@@ -1,10 +1,3 @@
-//
-//  SyllablitzApp.swift
-//  Syllablitz
-//
-//  Created by Lela Dizon on 8/6/26.
-//
-
 import SwiftUI
 
 @main
