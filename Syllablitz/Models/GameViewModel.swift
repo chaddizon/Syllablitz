@@ -23,7 +23,17 @@ final class GameViewModel: ObservableObject {
     @Published private(set) var shuffleCooldown: Int = 0
     @Published private(set) var hintCooldown: Int = 0
     @Published private(set) var hintedTileIDs: Set<UUID> = []
-    @Published var isPaused: Bool = false
+    @Published var isPaused: Bool = false {
+        didSet {
+            guard isPaused != oldValue else { return }
+            if isPaused {
+                pauseStartDate = Date()
+            } else if let pauseStart = pauseStartDate {
+                totalPausedDuration += Date().timeIntervalSince(pauseStart)
+                pauseStartDate = nil
+            }
+        }
+    }
 
     /// Called once, the moment the round ends, with everything the
     /// caller needs to record achievements and show results.
@@ -37,6 +47,17 @@ final class GameViewModel: ObservableObject {
     private var streak = 0
     private var maxStreak = 0
     private var finished = false
+
+    // Wall-clock tracking: the timer is recomputed from actual elapsed
+    // time every tick rather than blindly subtracted, so it's immune to
+    // irregular tick firing, RunLoop hiccups from ad SDK view
+    // presentations, or any other real-device-only timing quirk that
+    // Simulator rarely reproduces. A tick that fires late, early, or in
+    // a burst self-corrects to the true elapsed time instead of
+    // compounding into a premature round end.
+    private var roundStartDate: Date?
+    private var pauseStartDate: Date?
+    private var totalPausedDuration: TimeInterval = 0
 
     init(level: GeneratedLevel, isJoinedLevel: Bool) {
         self.level = level
@@ -75,6 +96,7 @@ final class GameViewModel: ObservableObject {
 
     func start() {
         guard timer == nil else { return }
+        roundStartDate = Date()
         timer = Timer.publish(every: 1, on: .main, in: .common)
             .autoconnect()
             .sink { [weak self] _ in self?.tick() }
@@ -82,10 +104,18 @@ final class GameViewModel: ObservableObject {
 
     private func tick() {
         guard phase == .playing, !isPaused else { return }
-        guard timeRemaining > 0 else { return }
-        timeRemaining -= 1
+        guard let roundStartDate else { return }
+
         if shuffleCooldown > 0 { shuffleCooldown -= 1 }
         if hintCooldown > 0 { hintCooldown -= 1 }
+
+        // Recomputed fresh from wall-clock time every tick, not
+        // accumulated — self-correcting regardless of how or why a
+        // tick fired irregularly.
+        let elapsed = Date().timeIntervalSince(roundStartDate) - totalPausedDuration
+        let allowedSeconds = Self.roundDurationSeconds + bonusSeconds
+        timeRemaining = max(0, allowedSeconds - Int(elapsed))
+
         if timeRemaining == 0 {
             endRound()
         }

@@ -9,6 +9,8 @@ struct GameView: View {
     let onFinished: (RoundOutcome) -> Void
     let onQuit: () -> Void
 
+    @Environment(\.scenePhase) private var scenePhase
+
     private let columns = [
         GridItem(.flexible()), GridItem(.flexible()),
         GridItem(.flexible()), GridItem(.flexible())
@@ -31,6 +33,14 @@ struct GameView: View {
         .onAppear {
             viewModel.onFinished = onFinished
             viewModel.start()
+        }
+        .onChange(of: scenePhase) { _, newPhase in
+            // Pause the instant the app isn't fully active — resuming
+            // is left to the player tapping Resume on their own timing,
+            // rather than auto-resuming the moment the phone unlocks.
+            if newPhase != .active, !viewModel.isPaused {
+                viewModel.isPaused = true
+            }
         }
     }
 
